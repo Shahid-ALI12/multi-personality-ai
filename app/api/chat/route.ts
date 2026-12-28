@@ -136,7 +136,10 @@ export async function POST(req: Request) {
         { status: 503 },
       );
     }
-    const detail = error instanceof ProviderError ? error.reason : "Unexpected server error.";
+    const detail =
+      error instanceof ProviderError
+        ? [error.reason, error.detail].filter(Boolean).join(" — ").slice(0, 300)
+        : "Unexpected server error.";
     console.error("[chat] generation failed:", error);
     return NextResponse.json(
       {

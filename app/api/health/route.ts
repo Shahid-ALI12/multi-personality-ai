@@ -7,7 +7,7 @@ export async function GET() {
   return NextResponse.json({
     status: "ok",
     service: "multi-personality-ai",
-    version: "0.1.0",
+    version: "0.1.1",
     providers: getProviderStatus(), // booleans only - never returns keys
     timestamp: new Date().toISOString(),
   });

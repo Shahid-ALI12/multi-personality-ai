@@ -20,7 +20,7 @@ npm run dev   # http://localhost:3000
 | `OPENAI_BASE_URL` | no | OpenRouter / self-hosted OpenAI-compatible gateways |
 | `OPENAI_MODEL` | no | default `gpt-4o-mini` |
 | `GEMINI_API_KEY` | at least one provider | https://aistudio.google.com/app/apikey |
-| `GEMINI_MODEL` | no | default `gemini-1.5-flash` |
+| `GEMINI_MODEL` | no | optional override; empty = auto-detect (`gemini-flash-latest` → `gemini-3.8-flash` → `gemini-3.6-flash` fallback chain) |
 | `ANTHROPIC_API_KEY` | at least one provider | https://console.anthropic.com/settings/keys |
 | `ANTHROPIC_MODEL` | no | default `claude-3-5-haiku-20241022` |
 | `AI_PROVIDER_PRIORITY` | no | default `openai,gemini,anthropic` |
@@ -41,3 +41,6 @@ Never commit `.env.local`. Keys are server-side only.
 3. Environment Variables: add provider key(s) for Production (and Preview if wanted).
 4. Deploy.
 5. Verify: open the live URL and call `/api/health` on the live domain.
+
+> Note: after changing environment variables in the Vercel dashboard you must
+> trigger a redeploy (Deployments - Redeploy) for the new values to take effect.

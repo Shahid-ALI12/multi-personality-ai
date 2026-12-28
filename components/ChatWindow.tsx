@@ -91,7 +91,11 @@ export default function ChatWindow() {
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data?.error ?? `Request failed (${res.status})`);
+        throw new Error(
+          data?.hint
+            ? `${data.error ?? `Request failed (${res.status})`} (${data.hint})`
+            : (data?.error ?? `Request failed (${res.status})`),
+        );
       }
       const reply = (data as ChatSuccessResponse).reply;
       setMessages((prev) =>
@@ -192,7 +196,7 @@ export default function ChatWindow() {
                       : `border ${
                           borderAccent[personality.accentColor] ?? "border-slate-700"
                         } bg-slate-900 text-slate-100`
-                  }`}
+                  }`
                 >
                   {m.role === "assistant" && (
                     <span

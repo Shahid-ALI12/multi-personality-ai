@@ -133,6 +133,35 @@ function openAiAdapter(): ProviderAdapter {
   };
 }
 
+/**
+ * Google retires model ids over time (e.g. gemini-1.5-flash now returns
+ * HTTP 404 "models/gemini-1.5-flash is not found for API version v1beta").
+ * Instead of hard-coding a single id we probe a short chain of current ids
+ * and remember the last working one per server instance. GEMINI_MODEL
+ * overrides the first candidate but the chain still applies as a fallback.
+ */
+const DEFAULT_GEMINI_MODELS = [
+  "gemini-flash-latest", // rolling alias, always maps to the current Flash model
+  "gemini-3.8-flash", // stable
+  "gemini-3.6-flash", // stable
+  "gemini-2.5-flash", // deprecated, still served (auto-routes to Flash Lite)
+];
+
+let cachedGeminiModel: string | null = null;
+
+function geminiModelCandidates(): string[] {
+  const override = process.env.GEMINI_MODEL?.trim();
+  const list = override ? [override, ...DEFAULT_GEMINI_MODELS] : [...DEFAULT_GEMINI_MODELS];
+  if (cachedGeminiModel) list.unshift(cachedGeminiModel);
+  return [...new Set(list)];
+}
+
+function isModelNotAvailableError(status: number, body: string): boolean {
+  if (status === 404) return true;
+  // Some endpoints answer 400 with a "not found/supported" wording.
+  return status === 400 && /not found|not supported|not available/i.test(body);
+}
+
 function geminiAdapter(): ProviderAdapter {
   return {
     id: "gemini",
@@ -140,53 +169,76 @@ function geminiAdapter(): ProviderAdapter {
     isConfigured: () => Boolean(process.env.GEMINI_API_KEY?.trim()),
     async generate({ personality, messages }: ProviderGenerateParams): Promise<ProviderResult> {
       const apiKey = process.env.GEMINI_API_KEY ?? "";
-      const model = process.env.GEMINI_MODEL ?? "gemini-1.5-flash";
-      const res = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          model,
-        )}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
+      const requestBody = JSON.stringify({
+        systemInstruction: { parts: [{ text: buildSystemInstruction(personality) }] },
+        contents: messages.map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.content }],
+        })),
+        generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+      });
+
+      const candidates = geminiModelCandidates();
+      let lastStatus = 0;
+      let lastBody = "";
+      for (const model of candidates) {
+        const res = await fetchWithTimeout(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+            model,
+          )}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
+            body: requestBody,
           },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: buildSystemInstruction(personality) }] },
-            contents: messages.map((m) => ({
-              role: m.role === "assistant" ? "model" : "user",
-              parts: [{ text: m.content }],
-            })),
-            generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
-          }),
-        },
+        );
+        if (!res.ok) {
+          lastStatus = res.status;
+          lastBody = await safeErrorText(res);
+          // Retired / unavailable model id: silently try the next candidate.
+          if (isModelNotAvailableError(lastStatus, lastBody)) continue;
+          throw new ProviderError("gemini", `HTTP ${lastStatus}`, lastBody);
+        }
+        const data = await res.json();
+        const parts: unknown = data?.candidates?.[0]?.content?.parts;
+        const text = Array.isArray(parts)
+          ? parts
+              .map((p) =>
+                p && typeof p === "object" && "text" in p ? String((p as { text: unknown }).text) : "",
+              )
+              .filter(Boolean)
+              .join("\n")
+          : "";
+        if (text.length === 0) {
+          const blockReason =
+            (data?.promptFeedback?.blockReason as string | undefined) ??
+            (data?.candidates?.[0]?.finishReason as string | undefined);
+          throw new ProviderError(
+            "gemini",
+            "Empty or unexpected response shape",
+            blockReason ? `finishReason/blockReason: ${blockReason}` : undefined,
+          );
+        }
+        cachedGeminiModel = model; // reuse on subsequent requests of this instance
+        return {
+          text,
+          model,
+          providerId: "gemini",
+          usage: {
+            promptTokens: data?.usageMetadata?.promptTokenCount,
+            completionTokens: data?.usageMetadata?.candidatesTokenCount,
+            totalTokens: data?.usageMetadata?.totalTokenCount,
+          },
+        };
+      }
+      throw new ProviderError(
+        "gemini",
+        `HTTP ${lastStatus}`,
+        `No Gemini model candidate worked (tried: ${candidates.join(", ")}). Last error: ${lastBody}`,
       );
-      if (!res.ok) {
-        throw new ProviderError("gemini", `HTTP ${res.status}`, await safeErrorText(res));
-      }
-      const data = await res.json();
-      const parts: unknown = data?.candidates?.[0]?.content?.parts;
-      const text = Array.isArray(parts)
-        ? parts
-            .map((p) =>
-              p && typeof p === "object" && "text" in p ? String((p as { text: unknown }).text) : "",
-            )
-            .filter(Boolean)
-            .join("\n")
-        : "";
-      if (text.length === 0) {
-        throw new ProviderError("gemini", "Empty or unexpected response shape");
-      }
-      return {
-        text,
-        model,
-        providerId: "gemini",
-        usage: {
-          promptTokens: data?.usageMetadata?.promptTokenCount,
-          completionTokens: data?.usageMetadata?.candidatesTokenCount,
-          totalTokens: data?.usageMetadata?.totalTokenCount,
-        },
-      };
     },
   };
 }

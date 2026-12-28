@@ -2,6 +2,17 @@
 
 Format based on Keep a Changelog. Versioning: SemVer.
 
+## [0.1.1] - 2026-12-28
+
+### Fixed
+
+- Gemini adapter: retired `gemini-1.5-flash` default (HTTP 404 "not found for API version v1beta" for current API keys) replaced with an auto-detecting model chain: `gemini-flash-latest` → `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-2.5-flash`; `GEMINI_MODEL` overrides the first candidate and the last working model is cached per instance
+- Empty Gemini responses now surface `finishReason` / `promptFeedback.blockReason` instead of a generic error
+
+### Changed
+
+- `POST /api/chat` 502 responses now include a short provider error `hint` (e.g. HTTP status and API error text, no secrets) and the chat UI displays it for easier debugging
+
 ## [0.1.0] - 2026-12-27
 
 ### Added
