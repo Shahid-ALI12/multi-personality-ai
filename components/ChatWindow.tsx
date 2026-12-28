@@ -192,7 +192,7 @@ export default function ChatWindow() {
                       : `border ${
                           borderAccent[personality.accentColor] ?? "border-slate-700"
                         } bg-slate-900 text-slate-100`
-                  }`
+                  }`}
                 >
                   {m.role === "assistant" && (
                     <span
